@@ -2,7 +2,7 @@
 #
 # PHP 8.4 matches the locked dev toolchain in composer.lock
 # (guzzle 8, illuminate/support v13, phpunit 13).
-# The library itself still targets PHP >= 7.1 — this image only runs the suite.
+# The library supports PHP 8.2+ — this image only runs the suite.
 FROM php:8.4-cli
 
 # git + unzip let Composer fetch and extract dist packages without ext-zip.
@@ -15,9 +15,8 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 ENV COMPOSER_CACHE_DIR=/tmp/composer-cache
 
-# PHPStan lives in the image, not in the package's require-dev: the library
-# floor is PHP 7.1 while PHPStan needs a modern runtime, so a dev-dependency
-# would break dependency resolution on the oldest supported PHP.
+# PHPStan lives in the image (and in CI via setup-php tools), not in the
+# package's require-dev, so it never takes part in dependency resolution.
 RUN composer global require --no-interaction phpstan/phpstan \
     && ln -s /root/.composer/vendor/bin/phpstan /usr/local/bin/phpstan
 

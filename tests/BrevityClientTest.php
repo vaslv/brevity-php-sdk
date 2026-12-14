@@ -905,7 +905,7 @@ class BrevityClientTest extends TestCase
     public function test_request_failure_without_a_response_is_retried(): void
     {
         // Guzzle 8's RequestException carries no response and has no
-        // getResponse(); Guzzle 6 and 7 return null from it.
+        // getResponse(); Guzzle 7 returns null from it.
         $client = $this->makeClient(
             [
                 new RequestException('Body stream failed', new Request('POST', '/api/v1/links')),
@@ -922,10 +922,6 @@ class BrevityClientTest extends TestCase
 
     public function test_network_failure_that_is_not_a_connect_exception_is_retried(): void
     {
-        if (! interface_exists(NetworkExceptionInterface::class)) {
-            $this->markTestSkipped('Guzzle 6 predates PSR-18 network exceptions.');
-        }
-
         // Guzzle 8 throws a NetworkException that is not a ConnectException
         // for a read timeout before the response headers.
         $failure = function (): \Throwable {

@@ -17,10 +17,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['7.1', '7.2', '7.3', '7.4', '8.0', '8.1', '8.2', '8.3', '8.4']
+        php: ['8.2', '8.3', '8.4', '8.5']
         deps: [stable]
         include:
-          - php: '7.1'
+          - php: '8.2'
             deps: lowest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,18 +30,17 @@ jobs:
           php-version: '${{ matrix.php }}'
           coverage: none
 
-      # laravel/pint needs PHP >= 8.1; drop it from the dev deps on older PHP.
-      - name: Remove pint on PHP < 8.1
-        if: ${{ contains(fromJSON('["7.1", "7.2", "7.3", "7.4", "8.0"]'), matrix.php) }}
+      # Every laravel/pint without a security advisory (>= 1.32.2) needs PHP >= 8.3;
+      # Pint runs in its own job, so drop it from the dev deps on PHP 8.2.
+      - name: Remove pint on PHP 8.2
+        if: ${{ matrix.php == '8.2' }}
         run: composer remove --dev laravel/pint --no-update --no-interaction
 
       # The lock file pins the PHP 8.4 dev toolchain; resolve per matrix PHP instead.
-      # --no-security-blocking: every Guzzle that runs on PHP 7.1 and every Carbon
-      # that illuminate/support pulls in below PHP 8.2 has a security advisory, so
-      # Composer would refuse to resolve those legs at all. They test that the SDK
-      # still runs there; the versions a consumer installs are the consumer's call.
+      # Composer's advisory blocking stays on: every leg must resolve to versions
+      # without known security advisories.
       - name: Install dependencies
-        run: composer update --no-interaction --no-progress --prefer-dist --no-security-blocking ${{ matrix.deps == 'lowest' && '--prefer-lowest --prefer-stable' || '' }}
+        run: composer update --no-interaction --no-progress --prefer-dist ${{ matrix.deps == 'lowest' && '--prefer-lowest --prefer-stable' || '' }}
 
       - name: Run tests
         run: vendor/bin/phpunit
@@ -63,9 +62,8 @@ jobs:
       - name: Pint
         run: vendor/bin/pint --test
 
-  # PHPStan comes from setup-php tools, not require-dev: the package floor
-  # is PHP 7.1 while PHPStan needs a modern runtime (same reasoning as the
-  # Docker dev image).
+  # PHPStan comes from setup-php tools, not require-dev (same as the Docker
+  # dev image).
   static:
     name: PHPStan
     runs-on: ubuntu-latest

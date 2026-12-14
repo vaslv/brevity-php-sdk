@@ -6,7 +6,6 @@ namespace Vaslv\Brevity;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
-use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
 use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -300,10 +299,9 @@ class BrevityClient
                 return $response;
             } catch (ApiException $exception) {
                 throw $exception;
-            } catch (ConnectException|NetworkExceptionInterface $exception) {
-                // No response at all. Guzzle 6 and 7 throw ConnectException for
-                // these; Guzzle 8 also throws NetworkException subclasses that
-                // are not ConnectException (e.g. a read timeout before headers).
+            } catch (NetworkExceptionInterface $exception) {
+                // No response at all: Guzzle's ConnectException and, on Guzzle 8,
+                // other PSR-18 network failures (e.g. a read timeout before headers).
                 if ($attempt >= $maxAttempts) {
                     throw TransportException::fromThrowable($exception);
                 }

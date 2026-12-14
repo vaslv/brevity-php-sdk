@@ -21,15 +21,19 @@ PHP client for the [Brevity](https://github.com/vaslv/brevity) short-link engine
 - Contract-recommended transport behavior: retries only for network failures
   and 5xx, `Accept: application/json` everywhere, obvious mistakes rejected
   client-side before any HTTP round trip.
-- Laravel bridge (5.8+): auto-discovered service provider, facade and
+- Laravel bridge (11+): auto-discovered service provider, facade and
   publishable config.
-- Runs on PHP 7.1+ with Guzzle 6.5, 7 or 8 (Guzzle 8 needs PHP 7.4+).
+- Runs on PHP 8.2–8.5 with Guzzle 7 or 8.
 
 ## Requirements
 
-- PHP >= 7.1 with `ext-json`
-- `guzzlehttp/guzzle` ^6.5.8 || ^7.4.5 || ^8.0
-- optional: Laravel 5.8+ for the bridge
+- PHP ^8.2 with `ext-json`
+- `guzzlehttp/guzzle` ^7.17.4 || ^8.6.4 (the first releases without known
+  security advisories)
+- optional: Laravel 11+ for the bridge
+
+PHP below 8.2, Guzzle 6 and older Guzzle 7/8 releases are no longer
+supported: stay on 1.3.x there (see [CHANGELOG.md](./CHANGELOG.md)).
 
 ## Installation
 
@@ -202,7 +206,7 @@ minute per service.
 ## Laravel
 
 The service provider and the `Brevity` facade are auto-discovered on
-Laravel 5.8+. Configure via `.env`:
+Laravel 11+. Configure via `.env`:
 
 ```dotenv
 BREVITY_BASE_URI=https://brevity.example.com

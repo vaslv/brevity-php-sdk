@@ -16,12 +16,11 @@ docker compose run --rm tests phpstan analyse        # static analysis (level 8)
 
 ## Before you open a PR
 
-CI enforces all three checks above across PHP 7.1–8.4, so:
+CI enforces all three checks above across PHP 8.2–8.5, so:
 
-- **Code must stay PHP 7.1-compatible**: nullable types and `void` are
-  fine; typed properties, arrow functions and promoted constructors are
-  not. The CI matrix (including a `--prefer-lowest` run on 7.1) is the
-  final referee.
+- **Code must stay PHP 8.2-compatible**. The CI matrix (including a
+  `--prefer-lowest` run on 8.2) is the final referee; dependencies are
+  resolved with Composer's security-advisory blocking on.
 - **Every behaviour change ships with a test** (new or updated).
 - **Documentation lives with the change**: update README.md and its
   Russian mirror README.ru.md in the same commit. API.md is a copy of

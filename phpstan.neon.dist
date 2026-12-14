@@ -2,10 +2,8 @@
 # (docker compose run --rm tests phpstan analyse), not from require-dev —
 # see the note in the Dockerfile.
 #
-# No `phpVersion` pin: analyzing as PHP 7.1 makes PHPStan drop vendor
-# classes written in PHP 8 syntax (illuminate v12), losing the Laravel
-# bridge entirely. PHP 7.1 compatibility is guarded by the CI matrix
-# running the suite on real 7.1.
+# No `phpVersion` pin: PHP 8.2 compatibility is guarded by the CI matrix
+# running the suite on real 8.2 (including --prefer-lowest).
 parameters:
     level: 8
     paths:
