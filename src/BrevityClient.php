@@ -8,6 +8,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
+use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 use Vaslv\Brevity\DTO\CreateLinkRequest;
 use Vaslv\Brevity\DTO\CreateLinkResponse;
@@ -147,6 +148,7 @@ class BrevityClient
      * @throws ApiException Other 4xx/5xx responses (`http-error`, `server-error`).
      * @throws AuthenticationException HTTP 401 `unauthenticated`.
      * @throws ForbiddenException HTTP 403 `forbidden` / `missing-ability` (e.g. no `links:read`).
+     * @throws InvalidRequestException An empty code or a dot segment, before any request.
      * @throws NotFoundException HTTP 404 `not-found`.
      * @throws RateLimitException HTTP 429 `too-many-requests`.
      * @throws TransportException Network/timeout failure (retries exhausted).
@@ -175,7 +177,7 @@ class BrevityClient
      * @throws ApiException Other 4xx/5xx responses (`http-error`, `server-error`).
      * @throws AuthenticationException HTTP 401 `unauthenticated`.
      * @throws ForbiddenException HTTP 403 `forbidden` / `missing-ability` (e.g. no `links:update`).
-     * @throws InvalidRequestException An empty patch (no fields set).
+     * @throws InvalidRequestException An empty patch (no fields set), an empty code or a dot segment.
      * @throws NotFoundException HTTP 404 `not-found`.
      * @throws RateLimitException HTTP 429 `too-many-requests`.
      * @throws TransportException Network/timeout failure (retries exhausted).
@@ -298,13 +300,18 @@ class BrevityClient
                 return $response;
             } catch (ApiException $exception) {
                 throw $exception;
-            } catch (ConnectException $exception) {
+            } catch (ConnectException|NetworkExceptionInterface $exception) {
+                // No response at all. Guzzle 6 and 7 throw ConnectException for
+                // these; Guzzle 8 also throws NetworkException subclasses that
+                // are not ConnectException (e.g. a read timeout before headers).
                 if ($attempt >= $maxAttempts) {
                     throw TransportException::fromThrowable($exception);
                 }
             } catch (RequestException $exception) {
-                $response = $exception->getResponse();
-                if ($response === null) {
+                // Guzzle 8 keeps the response only on ResponseException, and its
+                // RequestException has no getResponse() at all.
+                $response = method_exists($exception, 'getResponse') ? $exception->getResponse() : null;
+                if (! $response instanceof ResponseInterface) {
                     if ($attempt >= $maxAttempts) {
                         throw TransportException::fromThrowable($exception);
                     }

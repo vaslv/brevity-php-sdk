@@ -36,8 +36,12 @@ jobs:
         run: composer remove --dev laravel/pint --no-update --no-interaction
 
       # The lock file pins the PHP 8.4 dev toolchain; resolve per matrix PHP instead.
+      # --no-security-blocking: every Guzzle that runs on PHP 7.1 and every Carbon
+      # that illuminate/support pulls in below PHP 8.2 has a security advisory, so
+      # Composer would refuse to resolve those legs at all. They test that the SDK
+      # still runs there; the versions a consumer installs are the consumer's call.
       - name: Install dependencies
-        run: composer update --no-interaction --no-progress --prefer-dist ${{ matrix.deps == 'lowest' && '--prefer-lowest --prefer-stable' || '' }}
+        run: composer update --no-interaction --no-progress --prefer-dist --no-security-blocking ${{ matrix.deps == 'lowest' && '--prefer-lowest --prefer-stable' || '' }}
 
       - name: Run tests
         run: vendor/bin/phpunit

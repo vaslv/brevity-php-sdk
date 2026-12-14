@@ -1,7 +1,7 @@
 # Test/dev runtime for the Brevity PHP SDK.
 #
 # PHP 8.4 matches the locked dev toolchain in composer.lock
-# (doctrine/instantiator ^8.4, illuminate/support v12, phpunit 9.6).
+# (guzzle 8, illuminate/support v13, phpunit 13).
 # The library itself still targets PHP >= 7.1 — this image only runs the suite.
 FROM php:8.4-cli
 

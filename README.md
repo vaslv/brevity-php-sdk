@@ -23,12 +23,12 @@ PHP client for the [Brevity](https://github.com/vaslv/brevity) short-link engine
   client-side before any HTTP round trip.
 - Laravel bridge (5.8+): auto-discovered service provider, facade and
   publishable config.
-- Runs on PHP 7.1+ with Guzzle 6.5 or 7.
+- Runs on PHP 7.1+ with Guzzle 6.5, 7 or 8 (Guzzle 8 needs PHP 7.4+).
 
 ## Requirements
 
 - PHP >= 7.1 with `ext-json`
-- `guzzlehttp/guzzle` ^6.5 || ^7.0
+- `guzzlehttp/guzzle` ^6.5.8 || ^7.4.5 || ^8.0
 - optional: Laravel 5.8+ for the bridge
 
 ## Installation

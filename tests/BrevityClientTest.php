@@ -6,12 +6,16 @@ namespace Vaslv\Brevity\Tests;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\NetworkExceptionInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 use Vaslv\Brevity\BrevityClient;
 use Vaslv\Brevity\DTO\CreateLinkCondition;
 use Vaslv\Brevity\DTO\CreateLinkRequest;
@@ -32,8 +36,30 @@ use Vaslv\Brevity\Exceptions\ValidationException;
 
 class BrevityClientTest extends TestCase
 {
-    /** @var array<int, array<string, mixed>> */
-    private $requests = [];
+    /**
+     * Guzzle's history middleware appends one entry per request.
+     *
+     * An ArrayObject handed over through a local variable: the middleware takes
+     * the container by reference and types it as array|ArrayAccess, which would
+     * otherwise leak into the property's type for static analysis.
+     *
+     * @var \ArrayObject<int, array{request: RequestInterface, response: ResponseInterface|null, error: mixed, options: array<mixed>}>
+     */
+    private $requests;
+
+    /**
+     * The request the client sent at position $index, failing the test if
+     * there were fewer requests.
+     */
+    private function sentRequest(int $index): RequestInterface
+    {
+        $entry = $this->requests[$index] ?? null;
+        if ($entry === null) {
+            $this->fail(sprintf('Expected at least %d request(s), got %d.', $index + 1, count($this->requests)));
+        }
+
+        return $entry['request'];
+    }
 
     /**
      * Build a client backed by a MockHandler queue; requests it performs
@@ -45,12 +71,11 @@ class BrevityClientTest extends TestCase
      */
     private function makeClient(array $queue, array $config = [], array $guzzleConfig = []): BrevityClient
     {
-        $this->requests = [];
+        /** @var \ArrayObject<int, array{request: RequestInterface, response: ResponseInterface|null, error: mixed, options: array<mixed>}> $history */
+        $history = new \ArrayObject;
+        $this->requests = $history;
         $stack = HandlerStack::create(new MockHandler($queue));
-        // history() types its by-ref container as array|ArrayAccess but only
-        // ever appends array entries; the property stays a plain array.
-        // @phpstan-ignore assign.propertyType
-        $stack->push(Middleware::history($this->requests));
+        $stack->push(Middleware::history($history));
 
         $httpClient = new Client($guzzleConfig + [
             'handler' => $stack,
@@ -98,7 +123,7 @@ class BrevityClientTest extends TestCase
         $this->assertSame('S1mple42', $response->getCode());
         $this->assertCount(1, $response->getRules());
 
-        $body = json_decode((string) $this->requests[0]['request']->getBody(), true);
+        $body = json_decode((string) $this->sentRequest(0)->getBody(), true);
         $this->assertSame('short.example.com', $body['domain']);
         $this->assertSame('https://example.com/landing', $body['rules'][0]['url']);
         $this->assertArrayNotHasKey('condition', $body['rules'][0]);
@@ -160,7 +185,7 @@ class BrevityClientTest extends TestCase
         $this->assertSame('time_before', $response->getRules()[0]->getConditions()[0]->getType());
         $this->assertCount(1, $this->requests);
 
-        $lastRequest = $this->requests[0]['request'];
+        $lastRequest = $this->sentRequest(0);
         $this->assertSame('/api/v1/links', $lastRequest->getUri()->getPath());
         $this->assertSame('Bearer test-token', $lastRequest->getHeaderLine('Authorization'));
         $body = json_decode((string) $lastRequest->getBody(), true);
@@ -560,7 +585,7 @@ class BrevityClientTest extends TestCase
 
         $link = $client->getLink('AbC12345');
 
-        $request = $this->requests[0]['request'];
+        $request = $this->sentRequest(0);
         $this->assertSame('GET', $request->getMethod());
         $this->assertSame('/api/v1/links/AbC12345', $request->getUri()->getPath());
         $this->assertSame('Bearer token', $request->getHeaderLine('Authorization'));
@@ -593,7 +618,7 @@ class BrevityClientTest extends TestCase
 
         $client->getLink('Ab C/45');
 
-        $this->assertSame('/api/v1/links/Ab%20C%2F45', $this->requests[0]['request']->getUri()->getPath());
+        $this->assertSame('/api/v1/links/Ab%20C%2F45', $this->sentRequest(0)->getUri()->getPath());
     }
 
     public function test_get_link_without_clicks_returns_null_summary(): void
@@ -764,7 +789,7 @@ class BrevityClientTest extends TestCase
 
         $link = $client->updateLink('AbC12345', $patch);
 
-        $request = $this->requests[0]['request'];
+        $request = $this->sentRequest(0);
         $this->assertSame('PATCH', $request->getMethod());
         $this->assertSame('/api/v1/links/AbC12345', $request->getUri()->getPath());
 
@@ -822,7 +847,7 @@ class BrevityClientTest extends TestCase
 
         $link = $client->updateLink('AbC12345', $patch);
 
-        $body = json_decode((string) $this->requests[0]['request']->getBody(), true);
+        $body = json_decode((string) $this->sentRequest(0)->getBody(), true);
         $this->assertCount(2, $body['rules']);
         $this->assertSame('time_before', $body['rules'][0]['conditions'][0]['type']);
         $this->assertSame(['url' => 'https://example.com/home'], $body['rules'][1]);
@@ -877,6 +902,60 @@ class BrevityClientTest extends TestCase
         $client->createLink(new CreateLinkRequest(null, null, null, null, [new CreateLinkRule('https://example.com')]));
     }
 
+    public function test_request_failure_without_a_response_is_retried(): void
+    {
+        // Guzzle 8's RequestException carries no response and has no
+        // getResponse(); Guzzle 6 and 7 return null from it.
+        $client = $this->makeClient(
+            [
+                new RequestException('Body stream failed', new Request('POST', '/api/v1/links')),
+                new RequestException('Body stream failed', new Request('POST', '/api/v1/links')),
+            ], ['retries' => 1]);
+
+        try {
+            $client->createLink(new CreateLinkRequest(null, null, null, null, [new CreateLinkRule('https://example.com')]));
+            $this->fail('Expected a TransportException.');
+        } catch (TransportException $exception) {
+            $this->assertCount(2, $this->requests, 'A request failure without a response must be retried.');
+        }
+    }
+
+    public function test_network_failure_that_is_not_a_connect_exception_is_retried(): void
+    {
+        if (! interface_exists(NetworkExceptionInterface::class)) {
+            $this->markTestSkipped('Guzzle 6 predates PSR-18 network exceptions.');
+        }
+
+        // Guzzle 8 throws a NetworkException that is not a ConnectException
+        // for a read timeout before the response headers.
+        $failure = function (): \Throwable {
+            return new class('Read timed out', new Request('POST', '/api/v1/links')) extends \RuntimeException implements NetworkExceptionInterface
+            {
+                /** @var RequestInterface */
+                private $request;
+
+                public function __construct(string $message, RequestInterface $request)
+                {
+                    parent::__construct($message);
+                    $this->request = $request;
+                }
+
+                public function getRequest(): RequestInterface
+                {
+                    return $this->request;
+                }
+            };
+        };
+        $client = $this->makeClient([$failure(), $failure()], ['retries' => 1]);
+
+        try {
+            $client->createLink(new CreateLinkRequest(null, null, null, null, [new CreateLinkRule('https://example.com')]));
+            $this->fail('Expected a TransportException.');
+        } catch (TransportException $exception) {
+            $this->assertCount(2, $this->requests, 'A network failure must be retried like a connect failure.');
+        }
+    }
+
     public function test_create_link_with_domain_strategy_serializes_request(): void
     {
         $client = $this->makeClient(
@@ -909,7 +988,7 @@ class BrevityClientTest extends TestCase
 
         $this->assertSame('go.example.com', $response->getDomain());
 
-        $body = json_decode((string) $this->requests[0]['request']->getBody(), true);
+        $body = json_decode((string) $this->sentRequest(0)->getBody(), true);
         $this->assertSame('round_robin', $body['domain_strategy']);
         $this->assertSame('campaigns', $body['domain_group']);
         $this->assertArrayNotHasKey('domain', $body);
@@ -947,7 +1026,7 @@ class BrevityClientTest extends TestCase
 
         $this->assertSame('R4ndom00', $response->getCode());
 
-        $body = json_decode((string) $this->requests[0]['request']->getBody(), true);
+        $body = json_decode((string) $this->sentRequest(0)->getBody(), true);
         $this->assertSame('random', $body['domain_strategy']);
         $this->assertArrayNotHasKey('domain', $body);
         $this->assertArrayNotHasKey('domain_group', $body);
@@ -974,7 +1053,7 @@ class BrevityClientTest extends TestCase
         $this->assertFalse($domains[0]->isDefault());
         $this->assertTrue($domains[1]->isDefault());
 
-        $request = $this->requests[0]['request'];
+        $request = $this->sentRequest(0);
         $this->assertSame('GET', $request->getMethod());
         $this->assertSame('/api/v1/domains', $request->getUri()->getPath());
         $this->assertSame('', $request->getUri()->getQuery());
@@ -996,7 +1075,7 @@ class BrevityClientTest extends TestCase
         $domains = $client->listDomains('campaigns');
 
         $this->assertCount(1, $domains);
-        $this->assertSame('group=campaigns', $this->requests[0]['request']->getUri()->getQuery());
+        $this->assertSame('group=campaigns', $this->sentRequest(0)->getUri()->getQuery());
     }
 
     public function test_list_domains_throws_validation_exception_for_unknown_group(): void
@@ -1041,7 +1120,7 @@ class BrevityClientTest extends TestCase
         $this->assertSame('Campaigns', $groups[0]->getName());
         $this->assertSame(5, $groups[0]->getDomainsCount());
 
-        $request = $this->requests[0]['request'];
+        $request = $this->sentRequest(0);
         $this->assertSame('GET', $request->getMethod());
         $this->assertSame('/api/v1/domain-groups', $request->getUri()->getPath());
     }
@@ -1141,7 +1220,7 @@ class BrevityClientTest extends TestCase
             100
         ));
 
-        $body = json_decode((string) $this->requests[0]['request']->getBody(), true);
+        $body = json_decode((string) $this->sentRequest(0)->getBody(), true);
         $this->assertSame('2026-08-01T00:00:00+00:00', $body['valid_since']);
         $this->assertSame('2026-09-01T03:00:00+03:00', $body['valid_until']);
         $this->assertSame(100, $body['max_clicks']);
