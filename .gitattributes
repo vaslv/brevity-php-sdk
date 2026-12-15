@@ -1,5 +1,6 @@
 # Keep development files out of composer dist archives.
 /.dockerignore export-ignore
+/AGENTS.md export-ignore
 /.gitattributes export-ignore
 /.github export-ignore
 /.gitignore export-ignore
